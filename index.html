@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HALE — Interactive Clothing Rack Showcase</title>
+  <meta name="description" content="HALE luxury clothing-rack showcase with horizontal rail motion, studio inspection drawer, and localStorage bag." />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Playfair+Display:ital,wght@0,500;0,600;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            stoneBg: '#F5F1EA',
+            stoneSoft: '#ECE6DC',
+            ink: '#1C1917',
+            inkMuted: '#686159',
+            railLine: '#C8C0B4',
+            brass: '#8C6D46'
+          },
+          fontFamily: {
+            serif: ['Cormorant Garamond', 'Playfair Display', 'Georgia', 'serif'],
+            sans: ['Plus Jakarta Sans', 'system-ui', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    :root {
+      --stone: #F5F1EA;
+      --ink: #1C1917;
+      --muted: #686159;
+      --border: rgba(28, 25, 23, 0.14);
+    }
+
+    body {
+      background-color: var(--stone);
+      color: var(--ink);
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Rail Track & Hanger Motion */
+    .rail-bar {
+      height: 2px;
+      background: linear-gradient(90deg, rgba(28,25,23,0.12) 0%, #1C1917 20%, #1C1917 80%, rgba(28,25,23,0.12) 100%);
+    }
+
+    .hanger-slot {
+      transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.42s ease;
+      transform-origin: top center;
+    }
+
+    .hanger-hook {
+      width: 22px;
+      height: 16px;
+      border: 1.5px solid #1C1917;
+      border-bottom: none;
+      border-radius: 999px 999px 0 0;
+      margin: 0 auto -2px;
+    }
+
+    .hanger-bar {
+      width: 78px;
+      height: 2px;
+      background: #1C1917;
+      margin: 0 auto 6px;
+      border-radius: 999px;
+    }
+
+    .stage-garment-wrap {
+      perspective: 1100px;
+    }
+
+    .stage-garment {
+      transform-style: preserve-3d;
+      transition: transform 0.58s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease;
+      will-change: transform;
+    }
+
+    .stage-garment.is-turning {
+      transform: rotateY(180deg);
+    }
+
+    /* Drawer & Modal Transitions */
+    .drawer-backdrop { transition: opacity 0.25s ease; }
+    .drawer-panel { transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1); }
+    #toast { transition: opacity 0.24s ease, transform 0.24s ease; }
+
+    /* Crisp Focus States */
+    button:focus-visible,
+    a:focus-visible,
+    input:focus-visible {
+      outline: 2px solid #1C1917;
+      outline-offset: 3px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .hanger-slot, .stage-garment, .drawer-backdrop, .drawer-panel, #toast {
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-stoneBg text-ink selection:bg-ink selection:text-stoneBg">
+
+  <!-- Sticky Minimal Header -->
+  <header id="top" class="sticky top-0 z-40 bg-stoneBg/92 backdrop-blur-md border-b border-ink/12">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between gap-4">
+      <a href="#rack" class="font-serif text-2xl sm:text-3xl font-semibold tracking-[0.28em] text-ink uppercase">
+        HALE
+      </a>
+
+      <nav aria-label="Primary sections" class="hidden md:flex items-center gap-9 text-xs font-medium uppercase tracking-[0.2em] text-ink/75">
+        <a href="#rack" class="hover:text-ink transition-colors">Rack</a>
+        <a href="#detail" class="hover:text-ink transition-colors">Detail</a>
+        <a href="#journal" class="hover:text-ink transition-colors">Journal</a>
+        <a href="#dispatch" class="hover:text-ink transition-colors">Dispatch</a>
+      </nav>
+
+      <button id="open-bag-btn" type="button" class="inline-flex items-center gap-2.5 rounded-full border border-ink/25 bg-white/75 px-4 py-2 text-xs font-semibold uppercase tracking-[0.16em] text-ink hover:bg-ink hover:text-stoneBg transition cursor-pointer">
+        <span>Bag</span>
+        <span id="bag-count" class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-ink text-stoneBg text-[11px] font-bold">0</span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Interactive Horizontal Clothing Rail / Rack Section -->
+    <section id="rack" class="border-b border-ink/12">
+      <!-- Top Horizontal Rail Bar with 3 Hanging Hoodies -->
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-7 pb-5">
+        <div class="flex items-center justify-between text-[11px] uppercase tracking-[0.2em] text-inkMuted mb-3">
+          <span>Studio Rail &mdash; Drag, Scroll, or Select</span>
+          <div class="flex items-center gap-2">
+            <button id="rail-prev" type="button" aria-label="Previous hoodie" class="w-8 h-8 rounded-full border border-ink/20 bg-white/70 text-ink hover:bg-ink hover:text-stoneBg transition cursor-pointer">&larr;</button>
+            <button id="rail-next" type="button" aria-label="Next hoodie" class="w-8 h-8 rounded-full border border-ink/20 bg-white/70 text-ink hover:bg-ink hover:text-stoneBg transition cursor-pointer">&rarr;</button>
+          </div>
+        </div>
+
+        <div id="rail-track-wrap" class="relative select-none cursor-grab active:cursor-grabbing overflow-hidden py-2">
+          <div class="rail-bar w-full mb-3"></div>
+          <div id="rail-hangers" class="grid grid-cols-3 gap-3 sm:gap-6 max-w-2xl mx-auto"></div>
+        </div>
+      </div>
+
+      <!-- Stage + Editorial Column -->
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
+          <!-- Left / Center Stage: Active Hoodie Hanging on Rail -->
+          <div class="lg:col-span-7 flex flex-col items-center">
+            <div class="w-full max-w-xl rounded-[28px] border border-ink/12 bg-white/75 p-6 sm:p-10">
+              <div class="hanger-hook" aria-hidden="true"></div>
+              <div class="hanger-bar w-28 mb-5" aria-hidden="true"></div>
+
+              <div class="stage-garment-wrap aspect-[4/5] w-full flex items-center justify-center overflow-hidden rounded-2xl bg-stoneSoft/70">
+                <img
+                  id="rack-stage-img"
+                  src="./hoodie1-front.jpg"
+                  alt="Hoodie in Oat front view"
+                  class="stage-garment w-full h-full object-contain p-4"
+                />
+              </div>
+
+              <div class="mt-5 flex items-center justify-between text-xs text-inkMuted border-t border-ink/10 pt-4">
+                <button id="rack-side-toggle" type="button" class="underline underline-offset-4 hover:text-ink transition cursor-pointer">
+                  View Back
+                </button>
+                <span id="rack-counter" class="font-semibold tracking-[0.2em] text-ink">01 / 03</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Editorial Column -->
+          <div class="lg:col-span-5 space-y-6">
+            <div class="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-brass">
+              <span>Autumn / Winter Rail</span>
+              <span>&bull;</span>
+              <span id="rack-gsm">480 GSM loopwheel cotton</span>
+            </div>
+
+            <h1 id="rack-title" class="font-serif text-5xl sm:text-6xl font-semibold text-ink leading-[1.02]">
+              Hoodie in Oat
+            </h1>
+
+            <p id="rack-copy" class="text-sm sm:text-base text-inkMuted leading-relaxed">
+              Cut once with a relaxed drop shoulder, double-lined hood, and clean rib cuffs that hold their drape across seasons.
+            </p>
+
+            <dl class="grid grid-cols-2 gap-4 border-y border-ink/12 py-4 text-xs">
+              <div>
+                <dt class="uppercase tracking-[0.16em] text-inkMuted">Textile</dt>
+                <dd id="rack-spec-fabric" class="font-semibold text-ink mt-1">480 GSM loopwheel cotton</dd>
+              </div>
+              <div>
+                <dt class="uppercase tracking-[0.16em] text-inkMuted">Price</dt>
+                <dd id="rack-price" class="font-serif text-2xl font-semibold text-ink mt-0.5">&#8377;11,490</dd>
+              </div>
+            </dl>
+
+            <div class="flex flex-wrap items-center gap-3 pt-1">
+              <button id="inspect-turn-btn" type="button" class="rounded-full border border-ink bg-white px-6 py-3.5 text-xs font-semibold uppercase tracking-[0.18em] text-ink hover:bg-stoneSoft transition cursor-pointer">
+                Inspect &amp; Turn
+              </button>
+              <button id="rack-add-bag-btn" type="button" class="rounded-full bg-ink px-7 py-3.5 text-xs font-semibold uppercase tracking-[0.18em] text-stoneBg hover:bg-ink/90 transition cursor-pointer">
+                Add to Bag
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- "Take One Off & Turn It Around" Studio Detail Section -->
+    <section id="detail" class="py-16 sm:py-24 border-b border-ink/12">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+          <div>
+            <p class="text-[11px] font-semibold uppercase tracking-[0.22em] text-brass">Studio Inspection</p>
+            <h2 class="font-serif text-4xl sm:text-5xl font-semibold text-ink mt-1">Take One Off &amp; Turn It Around</h2>
+          </div>
+          <button id="open-detail-modal-btn" type="button" class="self-start sm:self-auto rounded-full border border-ink/25 bg-white px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.16em] text-ink hover:bg-ink hover:text-stoneBg transition cursor-pointer">
+            Open Full Drawer
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center rounded-[28px] border border-ink/12 bg-white/80 p-6 sm:p-10">
+          <div class="lg:col-span-6">
+            <div id="detail-tilt-stage" class="stage-garment-wrap aspect-[4/5] w-full rounded-2xl bg-stoneSoft/80 border border-ink/10 flex items-center justify-center overflow-hidden p-5">
+              <img
+                id="detail-inline-img"
+                src="./hoodie1-front.jpg"
+                alt="Studio inspection hoodie"
+                class="stage-garment w-full h-full object-contain"
+              />
+            </div>
+          </div>
+
+          <div class="lg:col-span-6 space-y-6">
+            <div class="flex items-center justify-between">
+              <span id="detail-inline-title" class="font-serif text-3xl font-semibold text-ink">Hoodie in Oat</span>
+              <span id="detail-inline-price" class="font-serif text-2xl font-semibold text-ink">&#8377;11,490</span>
+            </div>
+
+            <div class="inline-flex rounded-full border border-ink/20 bg-stoneBg p-1" role="group" aria-label="Garment side">
+              <button type="button" data-side="front" class="detail-side-btn rounded-full bg-ink text-stoneBg px-5 py-2 text-xs font-semibold uppercase tracking-[0.16em] cursor-pointer">Front</button>
+              <button type="button" data-side="back" class="detail-side-btn rounded-full text-ink px-5 py-2 text-xs font-semibold uppercase tracking-[0.16em] cursor-pointer">Back</button>
+            </div>
+
+            <div>
+              <p class="text-xs font-semibold uppercase tracking-[0.18em] text-inkMuted mb-2.5">Select Size</p>
+              <div id="detail-sizes" class="grid grid-cols-4 gap-2.5">
+                <button type="button" data-size="S" class="size-btn rounded-xl border border-ink/20 bg-white py-3 text-xs font-semibold uppercase tracking-wider hover:border-ink cursor-pointer">S</button>
+                <button type="button" data-size="M" class="size-btn rounded-xl border border-ink bg-ink text-stoneBg py-3 text-xs font-semibold uppercase tracking-wider cursor-pointer">M</button>
+                <button type="button" data-size="L" class="size-btn rounded-xl border border-ink/20 bg-white py-3 text-xs font-semibold uppercase tracking-wider hover:border-ink cursor-pointer">L</button>
+                <button type="button" data-size="XL" class="size-btn rounded-xl border border-ink/20 bg-white py-3 text-xs font-semibold uppercase tracking-wider hover:border-ink cursor-pointer">XL</button>
+              </div>
+            </div>
+
+            <button id="detail-add-bag-btn" type="button" class="w-full rounded-full bg-ink py-4 text-xs font-semibold uppercase tracking-[0.2em] text-stoneBg hover:bg-ink/90 transition cursor-pointer">
+              Add to Bag &mdash; &#8377;11,490
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Editorial Journal Strip -->
+    <section id="journal" class="py-16 sm:py-24 border-b border-ink/12">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="mb-10">
+          <p class="text-[11px] font-semibold uppercase tracking-[0.22em] text-brass">Cut Once &bull; Worn For Years</p>
+          <h2 class="font-serif text-4xl sm:text-5xl font-semibold text-ink mt-1">The Rack Archive</h2>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <article class="rounded-2xl border border-ink/12 bg-white/80 p-6 space-y-3">
+            <span class="text-[11px] uppercase tracking-[0.2em] text-brass font-semibold">01 &bull; Oat</span>
+            <h3 class="font-serif text-2xl font-semibold text-ink">Loopwheel Tension</h3>
+            <p class="text-sm text-inkMuted leading-relaxed">Slow-knit 480 GSM cotton avoids side-seam torque and softens naturally with every wash.</p>
+          </article>
+          <article class="rounded-2xl border border-ink/12 bg-white/80 p-6 space-y-3">
+            <span class="text-[11px] uppercase tracking-[0.2em] text-brass font-semibold">02 &bull; Charcoal</span>
+            <h3 class="font-serif text-2xl font-semibold text-ink">Brushed Fleece Loft</h3>
+            <p class="text-sm text-inkMuted leading-relaxed">Dense interior brushing traps warmth without adding stiff bulk beneath outerwear.</p>
+          </article>
+          <article class="rounded-2xl border border-ink/12 bg-white/80 p-6 space-y-3">
+            <span class="text-[11px] uppercase tracking-[0.2em] text-brass font-semibold">03 &bull; Oxide</span>
+            <h3 class="font-serif text-2xl font-semibold text-ink">Pigment Wash Patina</h3>
+            <p class="text-sm text-inkMuted leading-relaxed">Garment-dyed mineral rust develops subtle highs along seams and pocket welts.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dispatch / Newsletter Section -->
+    <section id="dispatch" class="py-16 sm:py-24">
+      <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-5">
+        <p class="text-[11px] font-semibold uppercase tracking-[0.24em] text-brass">Private Dispatch</p>
+        <h2 class="font-serif text-4xl sm:text-5xl font-semibold text-ink">Hear when the rail changes.</h2>
+        <p class="text-sm text-inkMuted">One letter a season. Small-batch restocks, dye notes, and studio appointments.</p>
+
+        <form id="dispatch-form" class="max-w-md mx-auto flex flex-col sm:flex-row gap-3 pt-2">
+          <input
+            id="dispatch-email"
+            type="email"
+            required
+            placeholder="you@example.com"
+            class="flex-1 rounded-full border border-ink/25 bg-white px-5 py-3.5 text-sm text-ink placeholder:text-inkMuted/70"
+          />
+          <button type="submit" class="rounded-full bg-ink px-7 py-3.5 text-xs font-semibold uppercase tracking-[0.18em] text-stoneBg hover:bg-ink/90 transition cursor-pointer">
+            Sign Up
+          </button>
+        </form>
+        <p id="dispatch-status" class="text-xs text-brass min-h-[18px]"></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="border-t border-ink/12 py-8">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs uppercase tracking-[0.2em] text-inkMuted">
+      <span>&copy; 2026 HALE Studio</span>
+      <a href="#top" class="text-ink hover:text-brass transition">Back to Top &uarr;</a>
+    </div>
+  </footer>
+
+  <!-- Studio Inspection Modal / Drawer ("Take One Off & Turn It Around") -->
+  <div id="detail-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-ink/60 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="w-full max-w-3xl rounded-[28px] bg-stoneBg border border-ink/20 shadow-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12">
+      <div class="md:col-span-6 bg-stoneSoft p-6 flex flex-col items-center justify-center">
+        <div class="stage-garment-wrap aspect-[4/5] w-full flex items-center justify-center">
+          <img id="modal-garment-img" src="./hoodie1-front.jpg" alt="Modal garment view" class="stage-garment w-full h-full object-contain" />
+        </div>
+      </div>
+      <div class="md:col-span-6 p-6 sm:p-8 flex flex-col justify-between space-y-6">
+        <div class="space-y-4">
+          <div class="flex items-start justify-between gap-4">
+            <div>
+              <p class="text-[11px] uppercase tracking-[0.2em] text-brass font-semibold">Off the Rail</p>
+              <h3 id="modal-title" class="font-serif text-3xl font-semibold text-ink">Hoodie in Oat</h3>
+            </div>
+            <button id="close-detail-modal" type="button" aria-label="Close inspection modal" class="w-9 h-9 rounded-full border border-ink/20 bg-white text-xs font-bold cursor-pointer">&#10005;</button>
+          </div>
+          <p id="modal-price" class="font-serif text-2xl font-semibold text-ink">&#8377;11,490</p>
+          <p id="modal-fabric" class="text-xs uppercase tracking-[0.16em] text-inkMuted">480 GSM loopwheel cotton</p>
+
+          <div class="inline-flex rounded-full border border-ink/20 bg-white p-1">
+            <button type="button" data-side="front" class="modal-side-btn rounded-full bg-ink text-stoneBg px-4 py-1.5 text-xs font-semibold uppercase cursor-pointer">Front</button>
+            <button type="button" data-side="back" class="modal-side-btn rounded-full text-ink px-4 py-1.5 text-xs font-semibold uppercase cursor-pointer">Back</button>
+          </div>
+
+          <div id="modal-sizes" class="grid grid-cols-4 gap-2">
+            <button type="button" data-size="S" class="modal-size-btn rounded-xl border border-ink/20 bg-white py-2.5 text-xs font-semibold cursor-pointer">S</button>
+            <button type="button" data-size="M" class="modal-size-btn rounded-xl border border-ink bg-ink text-stoneBg py-2.5 text-xs font-semibold cursor-pointer">M</button>
+            <button type="button" data-size="L" class="modal-size-btn rounded-xl border border-ink/20 bg-white py-2.5 text-xs font-semibold cursor-pointer">L</button>
+            <button type="button" data-size="XL" class="modal-size-btn rounded-xl border border-ink/20 bg-white py-2.5 text-xs font-semibold cursor-pointer">XL</button>
+          </div>
+        </div>
+
+        <button id="modal-add-bag-btn" type="button" class="w-full rounded-full bg-ink py-3.5 text-xs font-semibold uppercase tracking-[0.2em] text-stoneBg hover:bg-ink/90 transition cursor-pointer">
+          Add to Bag
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Slide-Over Bag Drawer -->
+  <div id="bag-drawer" class="fixed inset-0 z-50 pointer-events-none" aria-hidden="true">
+    <div id="bag-backdrop" class="drawer-backdrop fixed inset-0 bg-ink/50 opacity-0"></div>
+    <aside id="bag-panel" class="drawer-panel fixed top-0 right-0 h-full w-full max-w-md bg-stoneBg border-l border-ink/15 shadow-2xl translate-x-full flex flex-col">
+      <div class="p-6 border-b border-ink/12 flex items-center justify-between">
+        <div>
+          <h2 class="font-serif text-2xl font-semibold text-ink">Your Bag</h2>
+          <p class="text-xs text-inkMuted"><span id="drawer-count">0</span> pieces reserved</p>
+        </div>
+        <button id="close-bag-btn" type="button" aria-label="Close bag" class="w-9 h-9 rounded-full border border-ink/20 bg-white text-xs font-bold cursor-pointer">&#10005;</button>
+      </div>
+
+      <div id="bag-items" class="flex-1 overflow-y-auto p-6 space-y-4"></div>
+
+      <div class="p-6 border-t border-ink/12 bg-white/80 space-y-4">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold uppercase tracking-[0.16em] text-inkMuted">Subtotal</span>
+          <span id="bag-subtotal" class="font-serif text-2xl font-semibold text-ink">&#8377;0</span>
+        </div>
+        <button id="reserve-bag-btn" type="button" class="w-full rounded-full bg-ink py-3.5 text-xs font-semibold uppercase tracking-[0.2em] text-stoneBg hover:bg-ink/90 transition cursor-pointer">
+          Confirm Reservation
+        </button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" role="status" aria-live="polite" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 translate-y-2 rounded-full bg-ink text-stoneBg px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.16em] shadow-xl">
+    Reserved in bag
+  </div>
+
+  <script>
+    const PRODUCTS = [
+      {
+        id: 'oat',
+        index: '01 / 03',
+        title: 'Hoodie in Oat',
+        fabric: '480 GSM loopwheel cotton',
+        price: 11490,
+        front: './hoodie1-front.jpg',
+        back: './hoodie1-back.jpg',
+        swatch: '#DDD5C7',
+        shade: '#C6BBA8',
+        copy: 'Cut once with a relaxed drop shoulder, double-lined hood, and clean rib cuffs that hold their drape across seasons.'
+      },
+      {
+        id: 'charcoal',
+        index: '02 / 03',
+        title: 'Hoodie in Charcoal',
+        fabric: 'brushed heavyweight fleece',
+        price: 11990,
+        front: './hoodie2-front.jpg',
+        back: './hoodie2-back.jpg',
+        swatch: '#363533',
+        shade: '#21201E',
+        copy: 'Dense brushed interior fleece paired with a structured silhouette engineered for cold mornings and clean layering.'
+      },
+      {
+        id: 'oxide',
+        index: '03 / 03',
+        title: 'Hoodie in Oxide',
+        fabric: 'garment-dyed pigment wash',
+        price: 12290,
+        front: './hoodie3-front.jpg',
+        back: './hoodie3-back.jpg',
+        swatch: '#9B4A2F',
+        shade: '#6E311D',
+        copy: 'Pigment-dyed mineral rust with subtle seam highs, kangaroo pocket reinforcement, and zero-twist rib trim.'
+      }
+    ];
+
+    const STORAGE_BAG = 'hale_rack_bag_v1';
+    const STORAGE_DISPATCH = 'hale_rack_dispatch_v1';
+
+    const state = {
+      activeIndex: 0,
+      side: 'front',
+      size: 'M',
+      bag: []
+    };
+
+    const formatINR = (n) => '\u20B9' + Math.round(n).toLocaleString('en-IN');
+
+    function buildGarmentFallback(product, side) {
+      const label = side === 'back' ? 'BACK' : 'FRONT';
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 520">
+        <rect width="420" height="520" rx="24" fill="#ECE6DC"/>
+        <path d="M162 96 Q210 144 258 96 L328 144 L366 268 L302 288 L280 212 L280 444 L140 444 L140 212 L118 288 L54 268 L92 144 Z" fill="${product.swatch}" stroke="#1C1917" stroke-width="3"/>
+        <path d="M174 106 Q210 156 246 106" fill="none" stroke="${product.shade}" stroke-width="5"/>
+        ${side === 'front' ? '<rect x="166" y="316" width="88" height="72" rx="12" fill="none" stroke="#1C1917" stroke-opacity="0.35" stroke-width="2"/>' : '<line x1="210" y1="138" x2="210" y2="440" stroke="#1C1917" stroke-opacity="0.22" stroke-width="2"/>'}
+        <text x="210" y="486" text-anchor="middle" fill="#1C1917" font-family="Georgia, serif" font-size="16" letter-spacing="4">${product.title.toUpperCase()} · ${label}</text>
+      </svg>`;
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+
+    function attachGarmentImg(img, product, side) {
+      img.dataset.fallback = '';
+      img.alt = `${product.title} ${side} view`;
+      img.onerror = () => {
+        if (img.dataset.fallback === '1') return;
+        img.dataset.fallback = '1';
+        img.src = buildGarmentFallback(product, side);
+      };
+      img.src = side === 'back' ? product.back : product.front;
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('opacity-0', 'translate-y-2');
+      el.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.remove('opacity-100', 'translate-y-0');
+        el.classList.add('opacity-0', 'translate-y-2');
+      }, 2200);
+    }
+
+    function loadBag() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_BAG) || '[]');
+        if (Array.isArray(saved)) state.bag = saved;
+      } catch {}
+    }
+
+    function saveBag() {
+      try { localStorage.setItem(STORAGE_BAG, JSON.stringify(state.bag)); } catch {}
+    }
+
+    function renderRailHangers() {
+      const container = document.getElementById('rail-hangers');
+      container.innerHTML = PRODUCTS.map((p, idx) => {
+        const isActive = idx === state.activeIndex;
+        return `
+          <button
+            type="button"
+            data-rack-idx="${idx}"
+            aria-pressed="${isActive}"
+            class="hanger-slot group text-center rounded-2xl p-2 border ${isActive ? 'border-ink bg-white shadow-sm -translate-y-0.5' : 'border-transparent opacity-70 hover:opacity-100'} cursor-pointer"
+          >
+            <div class="hanger-hook"></div>
+            <div class="hanger-bar"></div>
+            <div class="aspect-[4/5] w-full rounded-xl bg-stoneSoft overflow-hidden flex items-center justify-center">
+              <img id="rail-thumb-${idx}" alt="${p.title}" class="w-full h-full object-contain p-2" />
+            </div>
+            <div class="mt-2 text-[11px] font-semibold tracking-wide text-ink truncate">${p.title.replace('Hoodie in ', '')}</div>
+          </button>
+        `;
+      }).join('');
+
+      PRODUCTS.forEach((p, idx) => {
+        const img = document.getElementById(`rail-thumb-${idx}`);
+        attachGarmentImg(img, p, 'front');
+      });
+
+      container.querySelectorAll('[data-rack-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.activeIndex = Number(btn.dataset.rackIdx);
+          state.side = 'front';
+          syncAll();
+        });
+      });
+    }
+
+    function syncAll() {
+      const p = PRODUCTS[state.activeIndex];
+      renderRailHangers();
+
+      // Rack Stage & Copy
+      const stageImg = document.getElementById('rack-stage-img');
+      attachGarmentImg(stageImg, p, state.side);
+      document.getElementById('rack-side-toggle').textContent = state.side === 'front' ? 'View Back' : 'View Front';
+      document.getElementById('rack-counter').textContent = p.index;
+      document.getElementById('rack-gsm').textContent = p.fabric;
+      document.getElementById('rack-title').textContent = p.title;
+      document.getElementById('rack-copy').textContent = p.copy;
+      document.getElementById('rack-spec-fabric').textContent = p.fabric;
+      document.getElementById('rack-price').textContent = formatINR(p.price);
+
+      // Detail Inline Section
+      const detailImg = document.getElementById('detail-inline-img');
+      attachGarmentImg(detailImg, p, state.side);
+      document.getElementById('detail-inline-title').textContent = p.title;
+      document.getElementById('detail-inline-price').textContent = formatINR(p.price);
+      document.getElementById('detail-add-bag-btn').textContent = `Add to Bag \u2014 ${formatINR(p.price)}`;
+
+      // Modal Sync
+      const modalImg = document.getElementById('modal-garment-img');
+      attachGarmentImg(modalImg, p, state.side);
+      document.getElementById('modal-title').textContent = p.title;
+      document.getElementById('modal-price').textContent = formatINR(p.price);
+      document.getElementById('modal-fabric').textContent = p.fabric;
+      document.getElementById('modal-add-bag-btn').textContent = `Add to Bag \u2014 ${formatINR(p.price)} (${state.size})`;
+
+      // Side Buttons
+      document.querySelectorAll('.detail-side-btn, .modal-side-btn').forEach((btn) => {
+        const active = btn.dataset.side === state.side;
+        btn.classList.toggle('bg-ink', active);
+        btn.classList.toggle('text-stoneBg', active);
+        btn.classList.toggle('text-ink', !active);
+      });
+
+      // Size Buttons
+      document.querySelectorAll('.size-btn, .modal-size-btn').forEach((btn) => {
+        const active = btn.dataset.size === state.size;
+        btn.classList.toggle('bg-ink', active);
+        btn.classList.toggle('text-stoneBg', active);
+        btn.classList.toggle('border-ink', active);
+        btn.classList.toggle('bg-white', !active);
+        btn.classList.toggle('text-ink', !active);
+      });
+    }
+
+    function flipStage(targetImg) {
+      targetImg.classList.add('is-turning');
+      setTimeout(() => {
+        state.side = state.side === 'front' ? 'back' : 'front';
+        syncAll();
+        targetImg.classList.remove('is-turning');
+      }, 240);
+    }
+
+    function stepRack(delta) {
+      state.activeIndex = (state.activeIndex + delta + PRODUCTS.length) % PRODUCTS.length;
+      state.side = 'front';
+      syncAll();
+    }
+
+    // Controls: Prev/Next, Wheel, Drag
+    document.getElementById('rail-prev').addEventListener('click', () => stepRack(-1));
+    document.getElementById('rail-next').addEventListener('click', () => stepRack(1));
+
+    const trackWrap = document.getElementById('rail-track-wrap');
+    let dragStartX = null;
+    trackWrap.addEventListener('pointerdown', (e) => { dragStartX = e.clientX; });
+    window.addEventListener('pointerup', (e) => {
+      if (dragStartX === null) return;
+      const dx = e.clientX - dragStartX;
+      dragStartX = null;
+      if (Math.abs(dx) > 45) stepRack(dx < 0 ? 1 : -1);
+    });
+    trackWrap.addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaX) > 22) {
+        e.preventDefault();
+        stepRack(e.deltaX > 0 ? 1 : -1);
+      }
+    }, { passive: false });
+
+    // Side & Tilt Interactions
+    document.getElementById('rack-side-toggle').addEventListener('click', () => {
+      flipStage(document.getElementById('rack-stage-img'));
+    });
+
+    document.querySelectorAll('.detail-side-btn, .modal-side-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.side = btn.dataset.side;
+        syncAll();
+      });
+    });
+
+    const tiltStage = document.getElementById('detail-tilt-stage');
+    const detailImg = document.getElementById('detail-inline-img');
+    tiltStage.addEventListener('pointermove', (e) => {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const rect = tiltStage.getBoundingClientRect();
+      const rx = ((e.clientY - rect.top) / rect.height - 0.5) * -10;
+      const ry = ((e.clientX - rect.left) / rect.width - 0.5) * 14;
+      detailImg.style.transform = `rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg)`;
+    });
+    tiltStage.addEventListener('pointerleave', () => {
+      detailImg.style.transform = '';
+    });
+
+    document.querySelectorAll('.size-btn, .modal-size-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.size = btn.dataset.size;
+        syncAll();
+      });
+    });
+
+    // Modal Controls
+    const detailModal = document.getElementById('detail-modal');
+    function openModal() {
+      detailModal.classList.remove('hidden');
+      detailModal.classList.add('flex');
+      syncAll();
+    }
+    function closeModal() {
+      detailModal.classList.add('hidden');
+      detailModal.classList.remove('flex');
+    }
+    document.getElementById('inspect-turn-btn').addEventListener('click', openModal);
+    document.getElementById('open-detail-modal-btn').addEventListener('click', openModal);
+    document.getElementById('close-detail-modal').addEventListener('click', closeModal);
+    detailModal.addEventListener('click', (e) => { if (e.target === detailModal) closeModal(); });
+
+    // Bag Drawer & Persistence
+    const bagDrawer = document.getElementById('bag-drawer');
+    const bagBackdrop = document.getElementById('bag-backdrop');
+    const bagPanel = document.getElementById('bag-panel');
+
+    function openBag() {
+      bagDrawer.classList.remove('pointer-events-none');
+      bagDrawer.setAttribute('aria-hidden', 'false');
+      bagBackdrop.classList.remove('opacity-0');
+      bagPanel.classList.remove('translate-x-full');
+    }
+    function closeBag() {
+      bagDrawer.classList.add('pointer-events-none');
+      bagDrawer.setAttribute('aria-hidden', 'true');
+      bagBackdrop.classList.add('opacity-0');
+      bagPanel.classList.add('translate-x-full');
+    }
+
+    document.getElementById('open-bag-btn').addEventListener('click', openBag);
+    document.getElementById('close-bag-btn').addEventListener('click', closeBag);
+    bagBackdrop.addEventListener('click', closeBag);
+
+    function addCurrentToBag() {
+      const p = PRODUCTS[state.activeIndex];
+      const key = `${p.id}-${state.size}`;
+      const existing = state.bag.find((i) => i.key === key);
+      if (existing) existing.qty += 1;
+      else state.bag.push({ key, id: p.id, title: p.title, size: state.size, price: p.price, qty: 1 });
+      saveBag();
+      renderBag();
+      showToast(`${p.title} (${state.size}) added`);
+      openBag();
+    }
+
+    document.getElementById('rack-add-bag-btn').addEventListener('click', addCurrentToBag);
+    document.getElementById('detail-add-bag-btn').addEventListener('click', addCurrentToBag);
+    document.getElementById('modal-add-bag-btn').addEventListener('click', () => { addCurrentToBag(); closeModal(); });
+
+    function renderBag() {
+      const count = state.bag.reduce((s, i) => s + i.qty, 0);
+      const subtotal = state.bag.reduce((s, i) => s + i.price * i.qty, 0);
+      document.getElementById('bag-count').textContent = count;
+      document.getElementById('drawer-count').textContent = count;
+      document.getElementById('bag-subtotal').textContent = formatINR(subtotal);
+
+      const box = document.getElementById('bag-items');
+      if (!state.bag.length) {
+        box.innerHTML = '<p class="text-sm text-inkMuted text-center py-12">Your bag is empty.</p>';
+        return;
+      }
+
+      box.innerHTML = state.bag.map((item, idx) => {
+        const prod = PRODUCTS.find((x) => x.id === item.id) || PRODUCTS[0];
+        return `
+          <div class="rounded-2xl border border-ink/12 bg-white p-4 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-14 h-16 shrink-0 rounded-xl bg-stoneSoft overflow-hidden flex items-center justify-center">
+                <img id="bag-thumb-${idx}" alt="${item.title}" class="w-full h-full object-contain p-1" />
+              </div>
+              <div class="min-w-0">
+                <div class="font-serif text-lg font-semibold text-ink truncate">${item.title}</div>
+                <div class="text-xs text-inkMuted">Size ${item.size} &bull; ${formatINR(item.price)}</div>
+                <div class="flex items-center gap-2 mt-2">
+                  <button type="button" onclick="updateQty(${idx}, -1)" class="w-6 h-6 rounded-full border border-ink/25 text-xs font-bold cursor-pointer">-</button>
+                  <span class="text-xs font-semibold w-4 text-center">${item.qty}</span>
+                  <button type="button" onclick="updateQty(${idx}, 1)" class="w-6 h-6 rounded-full border border-ink/25 text-xs font-bold cursor-pointer">+</button>
+                </div>
+              </div>
+            </div>
+            <button type="button" onclick="updateQty(${idx}, -${item.qty})" class="text-[11px] uppercase tracking-wider text-inkMuted hover:text-ink cursor-pointer">Remove</button>
+          </div>
+        `;
+      }).join('');
+
+      state.bag.forEach((item, idx) => {
+        const prod = PRODUCTS.find((x) => x.id === item.id) || PRODUCTS[0];
+        const img = document.getElementById(`bag-thumb-${idx}`);
+        if (img) attachGarmentImg(img, prod, 'front');
+      });
+    }
+
+    window.updateQty = function(idx, delta) {
+      state.bag[idx].qty += delta;
+      if (state.bag[idx].qty <= 0) state.bag.splice(idx, 1);
+      saveBag();
+      renderBag();
+    };
+
+    document.getElementById('reserve-bag-btn').addEventListener('click', () => {
+      if (!state.bag.length) { showToast('Add a hoodie first'); return; }
+      showToast('Reservation saved for pickup');
+      closeBag();
+    });
+
+    // Dispatch Persistence
+    const dispatchForm = document.getElementById('dispatch-form');
+    const dispatchInput = document.getElementById('dispatch-email');
+    const dispatchStatus = document.getElementById('dispatch-status');
+    try {
+      const savedEmail = localStorage.getItem(STORAGE_DISPATCH);
+      if (savedEmail) {
+        dispatchInput.value = savedEmail;
+        dispatchStatus.textContent = `Subscribed: ${savedEmail}`;
+      }
+    } catch {}
+
+    dispatchForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const email = dispatchInput.value.trim();
+      try { localStorage.setItem(STORAGE_DISPATCH, email); } catch {}
+      dispatchStatus.textContent = `Registered for rail dispatches: ${email}`;
+      showToast('Dispatch saved');
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { closeModal(); closeBag(); }
+    });
+
+    loadBag();
+    syncAll();
+    renderBag();
+  </script>
+</body>
+</html>
